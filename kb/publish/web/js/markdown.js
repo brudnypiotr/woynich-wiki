@@ -14,6 +14,8 @@ function citeHtml(g) {return g.split(/;\s*/).map(c => {const k = c.match(COMMIT)
 export function inl(t) {return esc(t).replace(CITEGRP, (m, g) => {const h = citeHtml(g), bare = !h.replace(/<span class="cref"[^>]*>[^<]*<\/span>/g, '').replace(/[;\s]/g, '');
     return `<span class="cg">${bare ? h : '(' + h + ')'}</span>`}).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<i>$2</i>')
   .replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (m, a, l) => `<a class="wl" href="#wiki/w:${encodeURIComponent(a.trim())}" title="Open in the wiki">${l || a.trim()}</a>`)}
+// Markdown for the clipboard: wiki links become their text ([[Page|label]] → label), the rest stays as written
+export const plain = src => String(src || '').replace(/\r/g, '').replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (m, a, l) => l || a.trim()).trim();
 const BLOCK = /^(```|#{1,4}\s|\s*\||\s*>|\s*([-*]|\d+\.)\s)/;
 export function mdl(src) {const L = String(src || '').replace(/\r/g, '').split('\n'); let o = '', i = 0, m;
   while (i < L.length) {const l = L[i];

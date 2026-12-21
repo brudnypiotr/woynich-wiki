@@ -1,7 +1,7 @@
 // Discussions: the chat view, asking a question, the live view of the answer, attachments.
 import {$, esc, ic, I, MARK, ACCESS, topbar} from './ui.js';
 import {api} from './api.js';
-import {mdl} from './markdown.js';
+import {mdl, plain} from './markdown.js';
 import {traceHtml, markMore, initTrace} from './trace.js';
 import {loadSessions, mark, flag} from './shell.js';
 
@@ -54,10 +54,20 @@ function userMsg(q, imgs, sid) {const th = x => typeof x === 'string'
 function checkHtml(c) {if (!c) return ''; const b = c.broken || [];
   if (b.length) return `<span class="badc" title="${esc(b.join('\n'))}" onclick="alert(this.title)">⚠ ${b.length} citation${b.length > 1 ? 's' : ''} not found</span>`;
   return c.ok ? `<span class="okc" title="Every link and page/time reference was found in the wiki and its sources">✓ ${c.ok} citation${c.ok > 1 ? 's' : ''} checked</span>` : ''}
-function botMsg(t) {const md = t.markdown || (t.sentences || []).map(s => s.text).join(' ');
+const answerMd = t => t.markdown || (t.sentences || []).map(s => s.text).join(' ');
+// Copy under an answer: formatted for Teams, Word and Outlook (as shown, without links into this app), Markdown for plain text fields
+async function copyAnswer(b) {const md = plain(answerMd(S.turns[+b.dataset.copy])), el = b.closest('.body').querySelector('.md').cloneNode(true);
+  el.querySelectorAll('a').forEach(a => a.replaceWith(a.textContent));
+  const show = (icon, text) => {b.innerHTML = ic(icon) + `<span>${text}</span>`};
+  try {
+    try {await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([el.innerHTML], {type: 'text/html'}), 'text/plain': new Blob([md], {type: 'text/plain'})})])}
+    catch (e) {await navigator.clipboard.writeText(md)}  // no formatted clipboard in this browser
+    show(I.ok, 'Copied')} catch (e) {show(I.copy, 'Copy failed: select the text instead')}
+  clearTimeout(b.timer); b.timer = setTimeout(() => show(I.copy, 'Copy'), 2000)}
+function botMsg(t, k) {const md = answerMd(t);
   const pr = t.pages_read || [], meta = [t.stopped ? '⏹ stopped' : '', t.session === 'continued' ? 'same session' : t.session === 'resumed' ? 'session resumed' : '', t.seconds ? `${t.seconds} s` : '', t.credits != null ? `${Number(t.credits).toFixed(2)} AI credits` : '', t.tools_used && t.tools_used.length ? `tools: ${t.tools_used.map(esc).join(', ')}` : ''].filter(Boolean);
   return `<div class="msg bot">${MARK}<div class="body">${traceHtml(t.trace, false)}<div class="md ${t.not_found ? 'nf' : ''}">${t.not_found && !md.trim() ? '<p>No answer found in the knowledge base. Try other words, or add a source that covers it.</p>' : mdl(md)}</div>
-   <div class="meta">${checkHtml(t.check)}${meta.map(x => `<span>${x}</span>`).join('')}${pr.length ? `<details><summary>${pr.length} page${pr.length > 1 ? 's' : ''} read ▾</summary><div>${pr.map(p => `<a class="wl" href="#wiki/w:${encodeURIComponent(String(p).replace(/^.*\//, '').replace(/\.md$/, ''))}">${esc(String(p).replace(/^.*\//, '').replace(/\.md$/, ''))}</a>`).join(' ')}</div></details>` : ''}</div></div></div>`}
+   <div class="meta">${md.trim() ? `<button class="copy" data-copy="${k}" title="Copy this answer">${ic(I.copy)}<span>Copy</span></button>` : ''}${checkHtml(t.check)}${meta.map(x => `<span>${x}</span>`).join('')}${pr.length ? `<details><summary>${pr.length} page${pr.length > 1 ? 's' : ''} read ▾</summary><div>${pr.map(p => `<a class="wl" href="#wiki/w:${encodeURIComponent(String(p).replace(/^.*\//, '').replace(/\.md$/, ''))}">${esc(String(p).replace(/^.*\//, '').replace(/\.md$/, ''))}</a>`).join(' ')}</div></details>` : ''}</div></div></div>`}
 
 const scrollEnd = force => {const s = $('#scroll'); if (!s) return; if (force) AT_END = true; if (AT_END) s.scrollTop = s.scrollHeight};
 function watchScroll() {const s = $('#scroll'); if (s) s.onscroll = () => {AT_END = s.scrollTop + s.clientHeight >= s.scrollHeight - 60}}
@@ -73,7 +83,7 @@ function renderTurns() {const el = $('#turns'), p = pendHere(), sc = $('#scroll'
     <div class="chips">${['What are the main topics in the wiki?', 'Which sources contradict each other?', 'Summarise the most recent source'].map(x => `<button>${x}</button>`).join('')}</div>`;
     el.querySelectorAll('.chips button').forEach(b => b.onclick = () => {$('#q').value = b.textContent; $('#q').oninput(); go()}); return}
   const f = S && FAILED.get(S.id);
-  el.className = 'col'; el.innerHTML = (S ? S.turns.map(t => userMsg(t.question, t.images, S.id) + botMsg(t)).join('') : '') + (f ? failHtml(f) : '') + (p ? pendHtml(p) : ''); markMore(el);
+  el.className = 'col'; el.innerHTML = (S ? S.turns.map((t, k) => userMsg(t.question, t.images, S.id) + botMsg(t, k)).join('') : '') + (f ? failHtml(f) : '') + (p ? pendHtml(p) : ''); markMore(el);
   if (AT_END) scrollEnd(); else if (sc) sc.scrollTop = top}  // a reader scrolled up keeps their place when the answer lands
 
 async function stopAnswer() {const pend = pendHere(); if (!pend) return; const p = $('#pnow'); if (p) p.textContent = 'Stopping…';
@@ -122,4 +132,5 @@ async function go() {if (pendHere()) return stopAnswer(); const q = $('#q').valu
 export function initChat() {
   initTrace((k, open) => {const p = pendHere(); if (p) p.open[open ? 'add' : 'delete'](k)});
   document.addEventListener('keydown', e => {if (e.key === 'Escape' && pendHere()) stopAnswer()});
-  document.addEventListener('click', e => {const b = e.target.closest('#imgs [data-rm]'); if (b) {IM.splice(+b.dataset.rm, 1); showImgs()}})}
+  document.addEventListener('click', e => {const c = e.target.closest('[data-copy]'); if (c) return copyAnswer(c);
+    const b = e.target.closest('#imgs [data-rm]'); if (b) {IM.splice(+b.dataset.rm, 1); showImgs()}})}
